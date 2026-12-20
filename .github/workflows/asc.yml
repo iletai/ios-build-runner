@@ -16,9 +16,9 @@ on:
         type: string
         default: develop
       command:
-        description: check = key, bundle id, app record; iap = Pro products; testflight = internal group; next-build
+        description: check = key, bundle id, app record; iap = Pro products; testflight = internal group; next-build; metadata/screenshots/products/pricing/build/status = scripts/asc/asc_store.py
         type: choice
-        options: [check, iap, testflight, next-build]
+        options: [check, iap, testflight, next-build, metadata, screenshots, products, pricing, build, status]
         default: check
 
 permissions:
@@ -69,9 +69,13 @@ jobs:
           ASC_KEY_CONTENT_BASE64: ${{ secrets.ASC_KEY_CONTENT_BASE64 }}
         run: |
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          [ -f scripts/asc/asc_api.py ] || { echo "::error::scripts/asc/asc_api.py not in the app repo"; exit 1; }
+          case "$CMD" in
+            check|iap|testflight|next-build) script=scripts/asc/asc_api.py ;;
+            *) script=scripts/asc/asc_store.py ;;
+          esac
+          [ -f "$script" ] || { echo "::error::$script not in the app repo"; exit 1; }
           pip install --quiet --disable-pip-version-check 'pyjwt[crypto]' >/dev/null
-          python3 scripts/asc/asc_api.py "$CMD" >"$LOG" 2>&1 && echo "asc $CMD: ok" || { echo "asc $CMD: failed"; exit 1; }
+          python3 "$script" "$CMD" >"$LOG" 2>&1 && echo "asc $CMD: ok" || { echo "asc $CMD: failed"; exit 1; }
 
       - name: Full log to the private repo
         if: always() && env.SOURCE_TOKEN != ''
