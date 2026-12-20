@@ -71,7 +71,12 @@ jobs:
           working-directory: src
 
       - name: tmate
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq tmate >/dev/null && tmate -V
+        # Static release, as action-tmate uses; Ubuntu's package never reaches the relay.
+        run: |
+          curl -fsSL https://github.com/tmate-io/tmate/releases/download/2.4.0/tmate-2.4.0-static-linux-amd64.tar.xz \
+            | tar xJ -C "$RUNNER_TEMP" --strip-components=1
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/tmate" -V
 
       - name: Shell (owner only)
         env:
@@ -88,7 +93,7 @@ jobs:
           # tmate signs in to its relay with the host's own SSH key; without one it waits forever.
           [ -f ~/.ssh/id_rsa ] || { mkdir -p ~/.ssh && ssh-keygen -q -t rsa -N "" -f ~/.ssh/id_rsa; }
           tmate -a "$RUNNER_TEMP/authorized_keys" -S "$sock" new-session -d
-          timeout 90 tmate -S "$sock" wait tmate-ready || { echo "::error::tmate did not connect to its relay"; exit 1; }
+          timeout 90 tmate -S "$sock" wait tmate-ready || { echo "::error::tmate did not connect to its relay"; tmate -S "$sock" show-messages 2>&1 | grep -viE "ssh |@|web" | tail -5; exit 1; }
           ssh_cmd=$(tmate -S "$sock" display -p '#{tmate_ssh}')
           status() { # state, description
             curl -fsS -o /dev/null -X POST -H "Authorization: Bearer $SOURCE_TOKEN" -H "Accept: application/vnd.github+json" \
