@@ -85,8 +85,10 @@ jobs:
           cd src
           sha=$(git rev-parse HEAD)
           sock="$RUNNER_TEMP/tmate.sock"
+          # tmate signs in to its relay with the host's own SSH key; without one it waits forever.
+          [ -f ~/.ssh/id_rsa ] || { mkdir -p ~/.ssh && ssh-keygen -q -t rsa -N "" -f ~/.ssh/id_rsa; }
           tmate -a "$RUNNER_TEMP/authorized_keys" -S "$sock" new-session -d
-          tmate -S "$sock" wait tmate-ready
+          timeout 90 tmate -S "$sock" wait tmate-ready || { echo "::error::tmate did not connect to its relay"; exit 1; }
           ssh_cmd=$(tmate -S "$sock" display -p '#{tmate_ssh}')
           status() { # state, description
             curl -fsS -o /dev/null -X POST -H "Authorization: Bearer $SOURCE_TOKEN" -H "Accept: application/vnd.github+json" \
