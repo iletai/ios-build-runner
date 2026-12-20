@@ -10,7 +10,7 @@ Public repo with **workflow files only**. It builds the owner's private iOS app 
 
 Results: a commit status `runner/<task>` on the private commit, the full log on the private `runner-logs` branch (`runs/<run id>/`). This repo's own log shows pass/fail lines only.
 
-`Apple shell` (`.github/workflows/apple-shell.yml`, `workflow_dispatch`): `repo`, `ref`, `minutes`. A Linux runner with the private app and fastlane, plus a tmate SSH session that only the repo owner's GitHub SSH keys can join. The owner connects from their phone and runs `scripts/asc/create_app.sh`, typing the Apple ID password and 2FA code themselves. The SSH address goes to the private commit as status `runner/apple-shell`; nothing about the session is printed here. Optional secrets `APPLE_ID` and `FASTLANE_PASSWORD` keep the password off the tmate relay.
+`Apple shell` (`.github/workflows/apple-shell.yml`, `workflow_dispatch`): `repo`, `ref`, `minutes`. A Linux runner with the private app and fastlane, plus an upterm SSH session that only the repo owner's GitHub SSH keys can join. The owner connects from their phone and runs `scripts/asc/create_app.sh`, typing the Apple ID password and 2FA code themselves. The log shows the SSH line (no use without the owner's key), never what is typed. Optional secrets `APPLE_ID` and `FASTLANE_PASSWORD` keep the password off the upterm relay.
 
 ## Rules (this repo is public)
 - No app source, screenshots, logs or artifacts are stored or uploaded here.
