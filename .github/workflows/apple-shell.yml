@@ -1,0 +1,102 @@
+name: Apple shell
+run-name: apple-shell ${{ inputs.repo }}@${{ inputs.ref }}
+# A shell for the one step Apple keeps behind an Apple ID sign-in: creating the App Store Connect app record
+# (the app's scripts/asc/create_app.sh, fastlane produce). It runs on a free Linux runner, with the private app
+# checked out and fastlane installed, and opens a tmate SSH session that ONLY the repo owner's GitHub SSH keys
+# can join. The owner connects from any SSH client (Termius on iPhone) and types the Apple ID, password and
+# 2FA code there themselves.
+#
+# This repo is public: the log here prints nothing about the session. The SSH address goes back to the private
+# app repo as commit status `runner/apple-shell` on the checked-out commit.
+# tmate relays the terminal through its server (tmate.io). To keep the password off it, set the optional
+# secrets APPLE_ID and FASTLANE_PASSWORD in this repo; they arrive as FASTLANE_USER / FASTLANE_PASSWORD in the shell.
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: Private app repo (owner/name), must be listed in allowed-repos.txt
+        required: true
+        type: string
+      ref:
+        description: Branch or commit of the app repo
+        type: string
+        default: develop
+      minutes:
+        description: Close the session after this many minutes
+        type: number
+        default: 30
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-shell
+  cancel-in-progress: true
+
+jobs:
+  shell:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      REPO: ${{ inputs.repo }}
+      SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: runner
+          persist-credentials: false
+
+      - name: Check request
+        run: |
+          grep -qxF "$REPO" runner/allowed-repos.txt || { echo "::error::$REPO is not in allowed-repos.txt"; exit 1; }
+          [ -n "$SOURCE_TOKEN" ] || { echo "::error::secret SOURCE_TOKEN is missing"; exit 1; }
+          curl -fsSL "https://github.com/${GITHUB_REPOSITORY_OWNER}.keys" -o "$RUNNER_TEMP/authorized_keys"
+          [ -s "$RUNNER_TEMP/authorized_keys" ] || { echo "::error::$GITHUB_REPOSITORY_OWNER has no public SSH key on GitHub (Settings > SSH and GPG keys)"; exit 1; }
+          echo "owner keys: $(grep -c . "$RUNNER_TEMP/authorized_keys")"
+
+      - name: Check out the private source
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repo }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SOURCE_TOKEN }}
+          path: src
+          persist-credentials: false
+
+      - name: Ruby and fastlane
+        uses: ruby/setup-ruby@3ff19f5e2baf30647122352b96108b1fbe250c64 # v1.299.0
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+          working-directory: src
+
+      - name: tmate
+        run: sudo apt-get install -y -qq tmate >/dev/null && tmate -V
+
+      - name: Shell (owner only)
+        env:
+          FASTLANE_USER: ${{ secrets.APPLE_ID }}
+          FASTLANE_PASSWORD: ${{ secrets.FASTLANE_PASSWORD }}
+          MINUTES: ${{ inputs.minutes }}
+        run: |
+          [ -n "$FASTLANE_USER" ] || unset FASTLANE_USER
+          [ -n "$FASTLANE_PASSWORD" ] || unset FASTLANE_PASSWORD
+          export FASTLANE_SKIP_UPDATE_CHECK=1 FASTLANE_HIDE_CHANGELOG=1 FASTLANE_OPT_OUT_USAGE=1
+          cd src
+          sha=$(git rev-parse HEAD)
+          sock="$RUNNER_TEMP/tmate.sock"
+          tmate -a "$RUNNER_TEMP/authorized_keys" -S "$sock" new-session -d
+          tmate -S "$sock" wait tmate-ready
+          ssh_cmd=$(tmate -S "$sock" display -p '#{tmate_ssh}')
+          status() { # state, description
+            curl -fsS -o /dev/null -X POST -H "Authorization: Bearer $SOURCE_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO/statuses/$sha" \
+              -d "{\"state\":\"$1\",\"context\":\"runner/apple-shell\",\"description\":\"$2\"}" || echo "::warning::could not set the commit status"
+          }
+          status pending "$ssh_cmd"
+          echo "Session open for $MINUTES minutes. SSH address: commit status runner/apple-shell on the private commit."
+          end=$((SECONDS + MINUTES * 60))
+          while tmate -S "$sock" has-session 2>/dev/null && ((SECONDS < end)); do sleep 5; done
+          tmate -S "$sock" kill-server 2>/dev/null || true
+          status success "session closed"
+          echo "Session closed."
