@@ -71,7 +71,7 @@ jobs:
           working-directory: src
 
       - name: tmate
-        run: sudo apt-get install -y -qq tmate >/dev/null && tmate -V
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq tmate >/dev/null && tmate -V
 
       - name: Shell (owner only)
         env:
