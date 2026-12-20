@@ -12,11 +12,13 @@ Results: a commit status `runner/<task>` on the private commit, the full log on 
 
 `Apple shell` (`.github/workflows/apple-shell.yml`, `workflow_dispatch`): `repo`, `ref`, `minutes`. A Linux runner with the private app and fastlane, plus an upterm SSH session that only the repo owner's GitHub SSH keys can join. The owner connects from their phone and runs `scripts/asc/create_app.sh`, typing the Apple ID password and 2FA code themselves. The log shows the SSH line (no use without the owner's key), never what is typed. Optional secrets `APPLE_ID` and `FASTLANE_PASSWORD` keep the password off the upterm relay.
 
+`App Store Connect` (`.github/workflows/asc.yml`, `workflow_dispatch`): `repo`, `ref`, `command` (`check`, `iap`, `testflight`, `next-build`). Runs the app's `scripts/asc/asc_api.py` with the owner's API key (secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_CONTENT_BASE64`). Output goes to the private `runner-logs` branch, the result to commit status `runner/asc-<command>`. It never submits anything for review.
+
 ## Rules (this repo is public)
 - No app source, screenshots, logs or artifacts are stored or uploaded here.
 - One secret: `SOURCE_TOKEN`, a fine-grained token limited to the repos in `allowed-repos.txt` with Contents read/write and Commit statuses read/write. GitHub masks it in logs.
 - Only people with write access to this repo can dispatch it; forks and pull requests never run it.
-- Store uploads (App Store Connect keys) do not run here. The Apple shell holds no Apple credentials unless the owner sets them.
+- App Store Connect API calls run here with the owner's key (`asc.yml`); binary uploads and submits do not. The Apple shell holds no Apple ID credentials unless the owner sets them.
 
 ## Dispatch
 ```bash
