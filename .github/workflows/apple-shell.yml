@@ -93,7 +93,7 @@ jobs:
           # tmate signs in to its relay with the host's own SSH key; without one it waits forever.
           [ -f ~/.ssh/id_rsa ] || { mkdir -p ~/.ssh && ssh-keygen -q -t rsa -N "" -f ~/.ssh/id_rsa; }
           tmate -a "$RUNNER_TEMP/authorized_keys" -S "$sock" new-session -d
-          timeout 90 tmate -S "$sock" wait tmate-ready || { echo "::error::tmate did not connect to its relay"; tmate -S "$sock" show-messages 2>&1 | grep -viE "ssh |@|web" | tail -5; exit 1; }
+          timeout 90 tmate -S "$sock" wait tmate-ready || { echo "::error::tmate did not connect to its relay"; tmate -S "$sock" show-messages 2>&1 | sed -E "s/[A-Za-z0-9]{16,}/<token>/g" | tail -8; nc -zvw5 nyc1.tmate.io 22 2>&1 | tail -1; exit 1; }
           ssh_cmd=$(tmate -S "$sock" display -p '#{tmate_ssh}')
           status() { # state, description
             curl -fsS -o /dev/null -X POST -H "Authorization: Bearer $SOURCE_TOKEN" -H "Accept: application/vnd.github+json" \
