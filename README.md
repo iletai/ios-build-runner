@@ -1,2 +1,25 @@
 # ios-build-runner
-Builds the owner's private iOS repos on GitHub-hosted macOS runners (workflow files only, no app source)
+
+Public repo with **workflow files only**. It builds the owner's private iOS app repos on GitHub's free macOS runners for public repositories, then hands everything back to the private repo.
+
+## What runs here
+`Build` (`.github/workflows/build.yml`, `workflow_dispatch`): `repo` (must be in `allowed-repos.txt`), `ref`, `task`:
+- `test`: xcodegen, SwiftLint `--strict`, `xcodebuild test` on the `<Repo>-Dev` scheme.
+- `screenshots`: the app's `scripts/screenshots.sh` for `locale`, then commits `appstore/raw/<locale>` to `ref` in the private repo.
+- `gallery`: `UIGalleryTests`, thumbnails pushed to the private repo's `ui-gallery` branch.
+
+Results: a commit status `runner/<task>` on the private commit, the full log on the private `runner-logs` branch (`runs/<run id>/`). This repo's own log shows pass/fail lines only.
+
+## Rules (this repo is public)
+- No app source, screenshots, logs or artifacts are stored or uploaded here.
+- One secret: `SOURCE_TOKEN`, a fine-grained token limited to the repos in `allowed-repos.txt` with Contents read/write and Commit statuses read/write. GitHub masks it in logs.
+- Only people with write access to this repo can dispatch it; forks and pull requests never run it.
+- Store uploads (App Store Connect keys) do not run here.
+
+## Dispatch
+```bash
+gh api -X POST repos/iletai/ios-build-runner/actions/workflows/build.yml/dispatches \
+  -f ref=develop -f inputs[repo]=iletai/SoDanhThiep -f inputs[ref]=feature/vivid-ui -f inputs[task]=screenshots -f inputs[locale]=vi
+```
+
+Proprietary. All rights reserved.
