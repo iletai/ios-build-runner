@@ -16,9 +16,9 @@ on:
         required: true
         type: string
       task:
-        description: test = lint + unit/UI tests; screenshots = App Store captures; gallery = UI gallery thumbnails
+        description: test = lint + unit/UI tests; screenshots = App Store captures; gallery = UI gallery thumbnails; release = Prod archive uploaded to TestFlight (app's scripts/release_testflight.sh, never submits)
         type: choice
-        options: [test, screenshots, gallery]
+        options: [test, screenshots, gallery, release]
         default: test
       locale:
         type: choice
@@ -89,6 +89,9 @@ jobs:
         working-directory: src
         env:
           SCHEME_INPUT: ${{ inputs.scheme }}
+          ASC_KEY_ID: ${{ inputs.task == 'release' && secrets.ASC_KEY_ID || '' }}
+          ASC_ISSUER_ID: ${{ inputs.task == 'release' && secrets.ASC_ISSUER_ID || '' }}
+          ASC_KEY_CONTENT_BASE64: ${{ inputs.task == 'release' && secrets.ASC_KEY_CONTENT_BASE64 || '' }}
         run: |
           set -o pipefail
           name="${REPO#*/}"
@@ -105,6 +108,10 @@ jobs:
             screenshots)
               LOCALE="$LOCALE" scripts/screenshots.sh >>"$LOG" 2>&1 && echo "screenshots: captured" || { echo "screenshots: failed"; exit 1; }
               ../runner/scripts/push_private.sh . "$REF" "App Store screenshots ($LOCALE) via ios-build-runner [skip ci]" "appstore/raw/$LOCALE"
+              ;;
+            release)
+              [ -x scripts/release_testflight.sh ] || { echo "release: scripts/release_testflight.sh missing"; exit 1; }
+              scripts/release_testflight.sh >>"$LOG" 2>&1 && echo "release: uploaded to TestFlight" || { echo "release: failed"; exit 1; }
               ;;
             gallery)
               xcodegen generate >>"$LOG" 2>&1
