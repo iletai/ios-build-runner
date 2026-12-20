@@ -14,11 +14,13 @@ Results: a commit status `runner/<task>` on the private commit, the full log on 
 
 `App Store Connect` (`.github/workflows/asc.yml`, `workflow_dispatch`): `repo`, `ref`, `command` (`check`, `iap`, `testflight`, `next-build` run the app's `scripts/asc/asc_api.py`; `status`, `metadata`, `screenshots`, `products`, `pricing`, `build` run its `scripts/asc/asc_store.py`) with the owner's API key (secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_CONTENT_BASE64`). Output goes to the private `runner-logs` branch, the result to commit status `runner/asc-<command>`. It never submits anything for review.
 
+`Release to TestFlight` (`.github/workflows/release.yml`, `workflow_dispatch`): `repo`, `ref`. Runs the app's `scripts/asc/release.sh` on macOS with the same API key: archive, temporary distribution certificate (revoked at the end), upload. Full log on `runner-logs`, result in commit status `runner/release`. It never submits for review.
+
 ## Rules (this repo is public)
 - No app source, screenshots, logs or artifacts are stored or uploaded here.
 - One secret: `SOURCE_TOKEN`, a fine-grained token limited to the repos in `allowed-repos.txt` with Contents read/write and Commit statuses read/write. GitHub masks it in logs.
 - Only people with write access to this repo can dispatch it; forks and pull requests never run it.
-- App Store Connect API calls run here with the owner's key (`asc.yml`); binary uploads and submits do not. The Apple shell holds no Apple ID credentials unless the owner sets them.
+- App Store Connect API calls run here with the owner's key (`asc.yml`); TestFlight uploads run here too (`release.yml`); submits for review do not. The Apple shell holds no Apple ID credentials unless the owner sets them.
 
 ## Dispatch
 ```bash
