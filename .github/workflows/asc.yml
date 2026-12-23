@@ -18,7 +18,7 @@ on:
       command:
         description: check = key, bundle id, app record; iap = Pro products; testflight = internal group; next-build; metadata/screenshots/products/pricing/build/status/declarations (age rating, content rights) = scripts/asc/asc_store.py
         type: choice
-        options: [check, iap, testflight, next-build, metadata, screenshots, products, pricing, build, status, declarations, submit, drafts, complete-draft, send-draft]
+        options: [check, bundle-id, iap, testflight, next-build, metadata, screenshots, products, pricing, build, status, declarations, submit, drafts, complete-draft, send-draft]
         default: check
 
 permissions:
@@ -70,7 +70,7 @@ jobs:
         run: |
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           case "$CMD" in
-            check|iap|testflight|next-build) script=scripts/asc/asc_api.py ;;
+            check|bundle-id|iap|testflight|next-build) script=scripts/asc/asc_api.py ;;
             *) script=scripts/asc/asc_store.py ;;
           esac
           [ -f "$script" ] || { echo "::error::$script not in the app repo"; exit 1; }
