@@ -18,7 +18,7 @@ on:
       command:
         description: check = key, bundle id, app record; iap = Pro products; testflight = internal group; next-build; metadata/screenshots/products/pricing/build/status/declarations (age rating, content rights) = scripts/asc/asc_store.py
         type: choice
-        options: [check, iap, testflight, next-build, metadata, screenshots, products, pricing, build, status, declarations, submit, drafts]
+        options: [check, iap, testflight, next-build, metadata, screenshots, products, pricing, build, status, declarations, submit, drafts, complete-draft]
         default: check
 
 permissions:
