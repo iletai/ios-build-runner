@@ -80,6 +80,27 @@ jobs:
             echo 'echo "Run: scripts/asc/create_app.sh [prod|staging|dev]   then: exit"'
           } >> ~/.bashrc
 
+      # GitHub serves a step's log only after it ends, so the SSH line goes to the private repo's runner-logs
+      # branch (runs/<run id>/apple-shell.txt) as soon as upterm has it. The loop reads the action's own output file.
+      - name: Hand over the SSH line
+        run: |
+          cat > "$RUNNER_TEMP/hand_over.sh" <<'EOF'
+          for _ in $(seq 1 60); do
+            line=$(grep -rhA1 '^ssh-command<<' "$RUNNER_TEMP/_runner_file_commands" 2>/dev/null | sed -n 2p)
+            if [ -n "$line" ]; then
+              jq -n --arg c "$(printf '%s\n' "$line" | base64 -w0)" --arg m "apple-shell $GITHUB_RUN_ID" \
+                '{message: $m, content: $c, branch: "runner-logs"}' |
+                curl -fsS -X PUT -H @"$RUNNER_TEMP/hand_over.hdr" -d @- -o /dev/null \
+                  "https://api.github.com/repos/$REPO/contents/runs/$GITHUB_RUN_ID/apple-shell.txt"
+              break
+            fi
+            sleep 3
+          done
+          rm -f "$RUNNER_TEMP/hand_over.hdr"
+          EOF
+          (umask 077; printf 'Authorization: Bearer %s\n' "$SOURCE_TOKEN" > "$RUNNER_TEMP/hand_over.hdr")
+          nohup bash "$RUNNER_TEMP/hand_over.sh" > "$RUNNER_TEMP/hand_over.log" 2>&1 &
+
       # upterm relays an SSH session that only the listed GitHub users' keys can join (action pinned to v2.8.1).
       # Its connection line is in this public log, but nobody else's key is accepted.
       - name: Shell (owner only)
