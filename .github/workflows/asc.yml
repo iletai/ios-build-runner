@@ -16,9 +16,9 @@ on:
         type: string
         default: develop
       command:
-        description: check = key, bundle id, app record; iap = Pro products; testflight = internal group; next-build; metadata/screenshots/products/pricing/build/status = scripts/asc/asc_store.py
+        description: check = key, bundle id, app record; iap = Pro products; testflight = internal group; next-build; metadata/screenshots/products/pricing/build/status/declarations (age rating, content rights) = scripts/asc/asc_store.py
         type: choice
-        options: [check, iap, testflight, next-build, metadata, screenshots, products, pricing, build, status]
+        options: [check, iap, testflight, next-build, metadata, screenshots, products, pricing, build, status, declarations]
         default: check
 
 permissions:
