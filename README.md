@@ -1,6 +1,5 @@
 # ios-build-runner
 
-Public repo with **workflow files only**. It builds the owner's private iOS app repos on GitHub's free macOS runners for public repositories, then hands everything back to the private repo.
 
 ## What runs here
 `Build` (`.github/workflows/build.yml`, `workflow_dispatch`): `repo` (must be in `allowed-repos.txt`), `ref`, `task`:
