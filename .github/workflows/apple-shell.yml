@@ -75,6 +75,8 @@ jobs:
             echo 'cd "$GITHUB_WORKSPACE/src"'
             echo '[ -n "$FASTLANE_USER" ] || unset FASTLANE_USER; [ -n "$FASTLANE_PASSWORD" ] || unset FASTLANE_PASSWORD'
             echo 'export FASTLANE_SKIP_UPDATE_CHECK=1 FASTLANE_HIDE_CHANGELOG=1 FASTLANE_OPT_OUT_USAGE=1'
+            # fastlane treats CI as non-interactive and then cannot ask which team to use; the owner types here.
+            echo 'unset CI GITHUB_ACTION GITHUB_ACTIONS'
             echo 'echo "Run: scripts/asc/create_app.sh [prod|staging|dev]   then: exit"'
           } >> ~/.bashrc
 
