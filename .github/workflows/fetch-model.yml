@@ -1,0 +1,39 @@
+name: Fetch open model
+# Downloads openly licensed speech models from Hugging Face and hands them over as a short-lived artifact.
+on:
+  push:
+    branches: [feature/fetch-model]
+permissions:
+  contents: read
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          pip -q install huggingface_hub
+          python - <<'P'
+          from huggingface_hub import HfApi, snapshot_download
+          api = HfApi()
+          for repo in ["pnnbao-ump/VieNeu-TTS-v3-Turbo", "OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano", "OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX", "Supertone/supertonic-3"]:
+              try:
+                  i = api.model_info(repo, files_metadata=True)
+                  print("##", repo, i.sha, i.card_data.get("license") if i.card_data else None)
+                  for f in i.siblings: print("  ", f.rfilename, f.size)
+              except Exception as e: print("!!", repo, type(e).__name__)
+          for repo, skip in [("pnnbao-ump/VieNeu-TTS-v3-Turbo", ["*.safetensors", "*.pt", "*.bin", "*.pth"]), ("OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX", [])]:
+              try: print(snapshot_download(repo, ignore_patterns=skip, cache_dir="hub"))
+              except Exception as e: print("!!", repo, type(e).__name__)
+          for repo in ["pnnbao-ump/VieNeu-TTS-v3-Turbo", "Supertone/supertonic-3"]:
+              snapshot_download(repo, allow_patterns=["README*", "LICENSE*"], local_dir="cards/" + repo.replace("/", "_"))
+          P
+          du -sh hub; tar cf models.tar hub cards
+      - uses: actions/upload-artifact@v4
+        with:
+          name: models
+          path: models.tar
+          retention-days: 1
+          compression-level: 1
