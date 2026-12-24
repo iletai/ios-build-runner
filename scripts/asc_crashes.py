@@ -2,9 +2,11 @@
 """Read-only: crash logs and tester feedback of the apps on the App Store Connect account.
 
 Prints to stdout, which asc-crashes.yml sends to a PRIVATE repo only. Tester names and emails are never printed.
-  asc_crashes.py [app id or bundle id ...]     no argument = every app on the account
+  asc_crashes.py [since=2026-12-24T00:00] [app id or bundle id ...]     no app = every app on the account
+With since=, it asks Apple every 30 seconds for up to 10 minutes until a crash or feedback newer than that shows up
+(Apple's list lags behind what testers send), then prints as usual.
 """
-import base64, json, os, sys, time, urllib.error, urllib.parse, urllib.request
+import base64, concurrent.futures, json, os, sys, time, urllib.error, urllib.parse, urllib.request
 import jwt
 
 BASE = "https://api.appstoreconnect.apple.com"
@@ -108,7 +110,33 @@ def review(app, name):
 
 
 apps = [a for doc in pages("/v1/apps", limit="200") for a in doc["data"]]
-want = [w for w in sys.argv[1:] if w]
+args = sys.argv[1:]
+since = next((a[6:] for a in args if a.startswith("since=")), None)
+want = [a for a in args if not a.startswith("since=")]
+if since:
+    picked = [a["id"] for a in apps if not want or a["id"] in want or a["attributes"]["bundleId"] in want]
+
+    def newest(app):
+        found = []
+        for kind in ("betaFeedbackCrashSubmissions", "betaFeedbackScreenshotSubmissions"):
+            try:
+                found += [d["attributes"]["createdDate"] for d in get(f"/v1/apps/{app}/{kind}", limit="1", sort="-createdDate")["data"]]
+            except RuntimeError:
+                pass
+        return app, max(found, default="")
+
+    stop = time.time() + 600
+    while True:
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            fresh = [app for app, date in pool.map(newest, picked) if date > since]
+        print(time.strftime("%H:%M:%SZ", time.gmtime()), "newer than", since, ":", fresh or "none")
+        if fresh:
+            want = fresh
+        if fresh or time.time() > stop:
+            break
+        time.sleep(30)
+    if not fresh:
+        sys.exit(0)
 summary = []
 for app in apps:
     name, bundle = app["attributes"]["name"], app["attributes"]["bundleId"]
