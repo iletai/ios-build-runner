@@ -18,8 +18,20 @@ on:
       command:
         description: check = key, bundle id, app record; iap = Pro products; testflight = internal group; next-build; metadata/screenshots/products/pricing/build/status/withdraw (take a waiting submission out of the queue)/declarations (age rating, content rights) = scripts/asc/asc_store.py
         type: choice
-        options: [check, bundle-id, iap, testflight, next-build, metadata, screenshots, products, pricing, build, status, declarations, submit, drafts, complete-draft, send-draft, withdraw]
+        options: [check, bundle-id, iap, testflight, next-build, metadata, screenshots, products, pricing, build, status, declarations, submit, drafts, complete-draft, send-draft, withdraw, pauseflow-status, pauseflow-withdraw, pauseflow-prepare, pauseflow-send]
         default: check
+      build:
+        description: pauseflow-prepare and pauseflow-send only = build number
+        type: string
+        default: ''
+      items:
+        description: pauseflow-prepare only = products to send along (ids, 'group'), space separated
+        type: string
+        default: ''
+      release:
+        description: pauseflow-prepare only = release type to set (empty = leave)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -35,6 +47,9 @@ jobs:
     env:
       REPO: ${{ inputs.repo }}
       CMD: ${{ inputs.command }}
+      BUILD: ${{ inputs.build }}
+      ITEMS: ${{ inputs.items }}
+      RELEASE: ${{ inputs.release }}
       SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN }}
     steps:
       - uses: actions/checkout@v4
@@ -46,6 +61,7 @@ jobs:
         env:
           HAVE_KEY: ${{ secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.ASC_KEY_CONTENT_BASE64 != '' }}
         run: |
+          case "$CMD" in pauseflow-*) curl -fsS -H "Authorization: Bearer $SOURCE_TOKEN" "https://api.github.com/repos/$REPO" | jq -e '.private == true' >/dev/null || { echo "::error::the log repo must be private"; exit 1; } ;; esac
           grep -qxF "$REPO" runner/allowed-repos.txt || { echo "::error::$REPO is not in allowed-repos.txt"; exit 1; }
           [ -n "$SOURCE_TOKEN" ] || { echo "::error::secret SOURCE_TOKEN is missing"; exit 1; }
           [ "$HAVE_KEY" = true ] || { echo "::error::secrets ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_CONTENT_BASE64 are not all set"; exit 1; }
@@ -70,12 +86,13 @@ jobs:
         run: |
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           case "$CMD" in
+            pauseflow-*) script=../runner/scripts/asc_pauseflow.py ;;
             check|bundle-id|iap|testflight|next-build) script=scripts/asc/asc_api.py ;;
             *) script=scripts/asc/asc_store.py ;;
           esac
           [ -f "$script" ] || { echo "::error::$script not in the app repo"; exit 1; }
           pip install --quiet --disable-pip-version-check 'pyjwt[crypto]' >/dev/null
-          python3 "$script" "$CMD" >"$LOG" 2>&1 && echo "asc $CMD: ok" || { echo "asc $CMD: failed"; exit 1; }
+          python3 "$script" "${CMD#pauseflow-}" >"$LOG" 2>&1 && echo "asc $CMD: ok" || { echo "asc $CMD: failed"; exit 1; }
 
       - name: Full log to the private repo
         if: always() && env.SOURCE_TOKEN != ''
