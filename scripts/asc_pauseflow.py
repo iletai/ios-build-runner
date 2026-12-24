@@ -140,6 +140,11 @@ def prepare():
     if os.environ.get("RELEASE"):
         patch("appStoreVersions", v["id"], {"releaseType": os.environ["RELEASE"]})
     notes = urllib.request.urlopen(NOTES, timeout=30).read().decode().strip()
+    # This build has no microCMS key, so the update check never runs: say what this build really does.
+    old = "Its only network request reads a public configuration that says whether an app update is available."
+    if old not in notes:
+        sys.exit("review notes changed on main; look at them first")
+    notes = notes.replace(old, "Apart from Apple's StoreKit, it makes no network requests.")
     d = call("GET", f"/v1/appStoreVersions/{v['id']}/appStoreReviewDetail")["data"]
     patch("appStoreReviewDetails", d["id"], {"notes": notes})
     sub = next((s for s in submissions() if s["attributes"]["state"] == "READY_FOR_REVIEW"), None)
@@ -179,6 +184,7 @@ def send():
     status()
 
 
-if call("GET", f"/v1/apps/{APP}")["data"]["attributes"]["bundleId"] != BUNDLE:
-    sys.exit("wrong app")
-{"status": status, "withdraw": withdraw, "prepare": prepare, "send": send}[sys.argv[1]]()
+if __name__ == "__main__":
+    if call("GET", f"/v1/apps/{APP}")["data"]["attributes"]["bundleId"] != BUNDLE:
+        sys.exit("wrong app")
+    {"status": status, "withdraw": withdraw, "prepare": prepare, "send": send}[sys.argv[1]]()

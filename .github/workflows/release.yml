@@ -1,5 +1,6 @@
 name: Release to TestFlight
-run-name: release ${{ inputs.repo }}@${{ inputs.ref }}
+run-name: release iletai/PauseFlow@${{ inputs.ref }}
+# Branch pauseflow-resubmit only: this copy releases iletai/PauseFlow (public); `repo` is the private repo that gets the log.
 # Archive the Prod app from a private repo and upload it to App Store Connect (TestFlight) with the owner's API key
 # (secrets ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_CONTENT_BASE64). Runs the app's own scripts/asc/release.sh, which signs
 # with a temporary distribution certificate and revokes it at the end. This repo is public: this log prints pass/fail
@@ -15,19 +16,24 @@ on:
       ref:
         description: Branch or commit of the app repo
         type: string
-        default: develop
+        default: main
+      build:
+        description: Build number
+        required: true
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: release-${{ inputs.repo }}
+  group: release-iletai/PauseFlow
   cancel-in-progress: false
 
 jobs:
   release:
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       REPO: ${{ inputs.repo }}
       SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN }}
@@ -41,17 +47,17 @@ jobs:
         env:
           HAVE_KEY: ${{ secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.ASC_KEY_CONTENT_BASE64 != '' }}
         run: |
+          curl -fsS -H "Authorization: Bearer $SOURCE_TOKEN" "https://api.github.com/repos/$REPO" | jq -e '.private == true' >/dev/null || { echo "::error::the log repo must be private"; exit 1; }
           grep -qxF "$REPO" runner/allowed-repos.txt || { echo "::error::$REPO is not in allowed-repos.txt"; exit 1; }
           [ -n "$SOURCE_TOKEN" ] || { echo "::error::secret SOURCE_TOKEN is missing"; exit 1; }
           [ "$HAVE_KEY" = true ] || { echo "::error::secrets ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_CONTENT_BASE64 are not all set"; exit 1; }
           echo "LOG=$RUNNER_TEMP/release.log" >> "$GITHUB_ENV"
 
-      - name: Check out the private source
+      - name: Check out PauseFlow
         uses: actions/checkout@v4
         with:
-          repository: ${{ inputs.repo }}
+          repository: iletai/PauseFlow
           ref: ${{ inputs.ref }}
-          token: ${{ secrets.SOURCE_TOKEN }}
           path: src
           persist-credentials: false
 
@@ -62,6 +68,19 @@ jobs:
           xcodebuild -version
           python3 -m pip install --quiet --disable-pip-version-check --break-system-packages pyjwt cryptography >/dev/null
 
+      # Two releases at once collide on the temporary distribution certificate: let every earlier one finish first.
+      - name: Wait for the releases ahead
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in $(seq 1 90); do
+            n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?per_page=20" \
+              --jq "[.workflow_runs[] | select(.id < $GITHUB_RUN_ID and .status != \"completed\")] | length")
+            [ "$n" = 0 ] && exit 0
+            echo "$n ahead"; sleep 30
+          done
+          echo "::error::other releases still running"; exit 1
+
       - name: Archive, sign and upload
         id: run
         working-directory: src
@@ -69,19 +88,11 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_CONTENT_BASE64: ${{ secrets.ASC_KEY_CONTENT_BASE64 }}
+          BUILD: ${{ inputs.build }}
         run: |
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          [ -x scripts/asc/release.sh ] || { echo "::error::scripts/asc/release.sh not in the app repo"; exit 1; }
-          scripts/asc/release.sh "$RUNNER_TEMP/release" >"$LOG" 2>&1 && echo "release: ok" || { echo "release: failed"; exit 1; }
+          ../runner/scripts/pauseflow_release.sh "$RUNNER_TEMP/release" "$BUILD" >"$LOG" 2>&1 && echo "release: ok" || { echo "release: failed"; exit 1; }
 
       - name: Full log to the private repo
         if: always() && env.SOURCE_TOKEN != ''
-        run: runner/scripts/publish_log.sh "$LOG" release || echo "::warning::could not publish the log"
-
-      - name: Status on the private commit
-        if: always() && steps.run.outputs.sha != ''
-        run: |
-          state=${{ job.status == 'success' && 'success' || 'failure' }}
-          curl -fsS -o /dev/null -X POST -H "Authorization: Bearer $SOURCE_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$REPO/statuses/${{ steps.run.outputs.sha }}" \
-            -d "{\"state\":\"$state\",\"context\":\"runner/release\",\"target_url\":\"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\",\"description\":\"ios-build-runner: $state\"}" || true
+        run: runner/scripts/publish_log.sh "$LOG" pauseflow-release || echo "::warning::could not publish the log"
