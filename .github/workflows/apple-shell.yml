@@ -28,8 +28,9 @@ on:
 permissions:
   contents: read
 
+# One shell per app: a new one for the same app replaces the old, and never ends another app's.
 concurrency:
-  group: apple-shell
+  group: apple-shell-${{ inputs.repo }}
   cancel-in-progress: true
 
 jobs:
