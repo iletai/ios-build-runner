@@ -98,7 +98,11 @@ def status():
         print("text", json.dumps({k: x for k, x in loc["attributes"].items()}, ensure_ascii=False))
     for sub in submissions():
         print("submission", sub["id"], sub["attributes"])
-        doc = items(sub["id"])
+        try:
+            doc = items(sub["id"])
+        except Refused:
+            print("  items gone (closed submission)")
+            continue
         for it in doc["data"]:
             print("  item", it["attributes"].get("state"),
                   {k: (it["relationships"].get(k) or {}).get("data") for k in KINDS if (it["relationships"].get(k) or {}).get("data")})
