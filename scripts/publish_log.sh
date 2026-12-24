@@ -9,7 +9,7 @@ dir=$(mktemp -d)
 git -c http.extraheader="$auth" clone --quiet --depth 1 --branch runner-logs "$remote" "$dir" >/dev/null 2>&1 || git init --quiet -b runner-logs "$dir"
 cd "$dir"
 mkdir -p "runs/$GITHUB_RUN_ID"
-tail -n 4000 "$log" > "runs/$GITHUB_RUN_ID/$task.log"
+tail -n "${LOG_LINES:-4000}" "$log" > "runs/$GITHUB_RUN_ID/$task.log"
 (cd runs && printf '%s\n' * | sort -rn | tail -n +31 | xargs rm -rf)
 git checkout --quiet --orphan flat
 git add -A

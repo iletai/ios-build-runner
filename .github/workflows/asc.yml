@@ -16,10 +16,14 @@ on:
         type: string
         default: develop
       command:
-        description: check = key, bundle id, app record; iap = Pro products; testflight = internal group; next-build; metadata/screenshots/products/pricing/build/status/withdraw (take a waiting submission out of the queue)/declarations (age rating, content rights) = scripts/asc/asc_store.py
+        description: check = key, bundle id, app record; iap = Pro products; testflight = internal group; next-build; metadata/screenshots/products/pricing/build/status/withdraw (take a waiting submission out of the queue)/declarations (age rating, content rights) = scripts/asc/asc_store.py; crashes = TestFlight crash logs, feedback and diagnostics, read-only, this repo's scripts/asc_crashes.py
         type: choice
-        options: [check, bundle-id, iap, testflight, next-build, metadata, screenshots, products, pricing, build, status, declarations, submit, drafts, complete-draft, send-draft, withdraw]
+        options: [check, bundle-id, iap, testflight, next-build, metadata, screenshots, products, pricing, build, status, declarations, submit, drafts, complete-draft, send-draft, withdraw, crashes]
         default: check
+      apps:
+        description: crashes only = App Store Connect app ids or bundle ids, space separated (empty = every app). Read-only
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -49,6 +53,12 @@ jobs:
           grep -qxF "$REPO" runner/allowed-repos.txt || { echo "::error::$REPO is not in allowed-repos.txt"; exit 1; }
           [ -n "$SOURCE_TOKEN" ] || { echo "::error::secret SOURCE_TOKEN is missing"; exit 1; }
           [ "$HAVE_KEY" = true ] || { echo "::error::secrets ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_CONTENT_BASE64 are not all set"; exit 1; }
+          if [ "$CMD" = crashes ]; then
+            # crash logs and tester comments: only ever to a private repo
+            curl -fsS -H "Authorization: Bearer $SOURCE_TOKEN" "https://api.github.com/repos/$REPO" | jq -e '.private == true' >/dev/null \
+              || { echo "::error::$REPO is not private"; exit 1; }
+            echo "LOG_LINES=200000" >> "$GITHUB_ENV"
+          fi
           echo "LOG=$RUNNER_TEMP/asc.log" >> "$GITHUB_ENV"
 
       - name: Check out the private source
@@ -67,15 +77,18 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_CONTENT_BASE64: ${{ secrets.ASC_KEY_CONTENT_BASE64 }}
+          APPS: ${{ inputs.apps }}
         run: |
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           case "$CMD" in
             check|bundle-id|iap|testflight|next-build) script=scripts/asc/asc_api.py ;;
+            crashes) script=../runner/scripts/asc_crashes.py ;;
             *) script=scripts/asc/asc_store.py ;;
           esac
           [ -f "$script" ] || { echo "::error::$script not in the app repo"; exit 1; }
           pip install --quiet --disable-pip-version-check 'pyjwt[crypto]' >/dev/null
-          python3 "$script" "$CMD" >"$LOG" 2>&1 && echo "asc $CMD: ok" || { echo "asc $CMD: failed"; exit 1; }
+          args=("$CMD"); if [ "$CMD" = crashes ]; then read -ra args <<<"$APPS"; fi
+          python3 "$script" "${args[@]}" >"$LOG" 2>&1 && echo "asc $CMD: ok" || { echo "asc $CMD: failed"; exit 1; }
 
       - name: Full log to the private repo
         if: always() && env.SOURCE_TOKEN != ''
