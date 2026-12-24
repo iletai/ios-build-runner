@@ -134,6 +134,13 @@ jobs:
               ;;
           esac
 
+      - name: Crash reports of the simulator
+        if: failure() && env.LOG != ''
+        run: |
+          find ~/Library/Logs/DiagnosticReports -name '*.ips' -newer runner/README.md 2>/dev/null | head -5 | while read -r f; do
+            printf '\n==== %s\n' "$(basename "$f")" >>"$LOG"; head -c 300000 "$f" >>"$LOG"
+          done
+
       - name: Full log to the private repo
         if: always() && env.SOURCE_TOKEN != ''
         run: runner/scripts/publish_log.sh "$LOG" "$TASK-$LOCALE" || echo "::warning::could not publish the log"
