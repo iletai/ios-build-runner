@@ -137,6 +137,7 @@ jobs:
       - name: Crash reports of the simulator
         if: failure() && env.LOG != ''
         run: |
+          echo "LOG_LINES=60000" >> "$GITHUB_ENV"
           find ~/Library/Logs/DiagnosticReports -name '*.ips' -newer runner/README.md 2>/dev/null | head -5 | while read -r f; do
             printf '\n==== %s\n' "$(basename "$f")" >>"$LOG"; head -c 300000 "$f" >>"$LOG"
           done
