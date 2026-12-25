@@ -1,0 +1,61 @@
+name: OMR reader test
+on:
+  push:
+    branches: [omr-test]
+    paths: ['.github/workflows/omr-test.yml']
+permissions: {}
+jobs:
+  read:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions: {contents: read}
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [28m, 2m]
+        part: [0, 1, 2]
+    steps:
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Fetch
+        run: |
+          set -e
+          git clone -q https://github.com/kobimusic/copisteria r && git -C r checkout -q 9d7583ff83e365b189eca52ba8d162a53f3ed848
+          git clone -q --depth 1 https://github.com/nmharmon8/sheet-music-scanner-benchmark b
+          sudo apt-get install -yq poppler-utils >/dev/null
+          pip -q install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip -q install numpy pillow scipy opencv-python-headless huggingface_hub
+          cd r
+          hf download kobimusic/copista-28m --include "*.pt" --local-dir models >/dev/null
+          hf download kobimusic/copista-2m --include "*.pt" --local-dir models >/dev/null
+          find models -name '*.pt' -exec sha256sum {} \; -exec ls -l {} \;
+      - name: Read
+        env: {PYTHONPATH: src}
+        working-directory: r
+        run: |
+          mkdir -p p ../out/${{ matrix.size }}
+          cp ../b/pages/*.jpg ../b/pages/*.png p/; rm p/unreadable*
+          pdftoppm -r 300 -png -singlefile ../b/pages/shenandoah-lead-sheet.pdf p/shenandoah-lead-sheet
+          i=0
+          for f in $(ls p | sort); do
+            if [ $((i % 3)) = ${{ matrix.part }} ]; then
+              s=$(date +%s.%N)
+              python -m copisteria.pipeline "p/$f" --out o --detector ${{ matrix.size }} || echo "FAILED $f"
+              echo "$f $(python -c "import time;print(round(time.time()-$s,1))")s" | tee -a ../out/${{ matrix.size }}/time-${{ matrix.part }}.txt
+            fi; i=$((i+1))
+          done
+          cp o/*.musicxml ../out/${{ matrix.size }}/
+      - uses: actions/upload-artifact@v4
+        with: {name: 'out-${{ matrix.size }}-${{ matrix.part }}', path: out, retention-days: 1}
+  keep:
+    needs: read
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {path: out, merge-multiple: true}
+      - run: |
+          git config user.name ios-build-runner; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add out && git commit -qm "Readings" && git push -q
