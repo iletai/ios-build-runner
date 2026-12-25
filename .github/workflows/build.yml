@@ -22,7 +22,7 @@ on:
         default: test
       locale:
         type: choice
-        options: [vi, en]
+        options: [vi, en, es, de, ja, fr, pt]
         default: vi
       scheme:
         description: Test scheme (default <RepoName>-Dev)
