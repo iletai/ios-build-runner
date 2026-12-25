@@ -22,7 +22,7 @@ on:
         default: test
       locale:
         type: choice
-        options: [vi, en, es, de, ja, fr, pt]
+        options: [vi, en, es, de, ja, fr, pt, world]
         default: vi
       scheme:
         description: Test scheme (default <RepoName>-Dev)
@@ -107,7 +107,7 @@ jobs:
               ;;
             screenshots)
               LOCALE="$LOCALE" scripts/screenshots.sh >>"$LOG" 2>&1 && echo "screenshots: captured" || { echo "screenshots: failed"; exit 1; }
-              ../runner/scripts/push_private.sh . "$REF" "App Store screenshots ($LOCALE) via ios-build-runner [skip ci]" "appstore/raw/$LOCALE"
+              ../runner/scripts/push_private.sh . "$REF" "App Store screenshots ($LOCALE) via ios-build-runner [skip ci]" "appstore/raw$([ "$LOCALE" = world ] || echo "/$LOCALE")"
               ;;
             release)
               [ -x scripts/release_testflight.sh ] || { echo "release: scripts/release_testflight.sh missing"; exit 1; }
