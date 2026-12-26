@@ -24,6 +24,11 @@ on:
         description: End the session if nobody joins within this many minutes
         type: number
         default: 15
+      script_url:
+        description: Optional Ruby script URL preloaded and started when the owner connects (no secrets in it; owner still types Apple ID, password and 2FA)
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -71,6 +76,8 @@ jobs:
           working-directory: src
 
       - name: Shell setup
+        env:
+          SCRIPT_URL: ${{ inputs.script_url }}
         run: |
           {
             echo 'cd "$GITHUB_WORKSPACE/src"'
@@ -78,7 +85,14 @@ jobs:
             echo 'export FASTLANE_SKIP_UPDATE_CHECK=1 FASTLANE_HIDE_CHANGELOG=1 FASTLANE_OPT_OUT_USAGE=1'
             # fastlane treats CI as non-interactive and then cannot ask which team to use; the owner types here.
             echo 'unset CI GITHUB_ACTION GITHUB_ACTIONS'
-            echo 'echo "Run: scripts/asc/create_app.sh [prod|staging|dev]   then: exit"'
+            if [ -n "$SCRIPT_URL" ]; then
+              curl -fsSL "$SCRIPT_URL" -o "$RUNNER_TEMP/setup.rb"
+              echo "cd \"$GITHUB_WORKSPACE/src\""
+              echo "echo 'Running preloaded script; answer the prompts, then: exit'"
+              echo "bundle exec ruby \"$RUNNER_TEMP/setup.rb\""
+            else
+              echo 'echo "Run: scripts/asc/create_app.sh [prod|staging|dev]   then: exit"'
+            fi
           } >> ~/.bashrc
 
       # GitHub serves a step's log only after it ends, so the SSH line goes to the private repo's runner-logs
