@@ -1,0 +1,101 @@
+name: Render figures
+run-name: figures ${{ inputs.repo }}@${{ inputs.ref }}
+# Renders an app's exercise figures (tools/anatomy/studio.py, Blender as a Python module) on Linux runners,
+# then encodes them as HEVC with alpha on macOS and commits the films to the private repo.
+# Public by design: nothing is uploaded as an artifact here; frames travel over short-lived branches
+# render/frames-<n> of the private repo, removed at the end.
+on:
+  workflow_dispatch:
+    inputs:
+      repo: { description: Private app repo (owner/name) listed in allowed-repos.txt, required: true, type: string }
+      ref: { description: Branch of the app repo; the films are committed here, required: true, type: string }
+      frames: { description: Poses per film, type: string, default: '36' }
+      shards: { description: Parallel jobs (1 to 20), type: string, default: '20' }
+      only: { description: Exercise ids separated by spaces (empty = all), type: string, default: '' }
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-${{ inputs.repo }}
+  cancel-in-progress: false
+
+env:
+  REPO: ${{ inputs.repo }}
+  REF: ${{ inputs.ref }}
+  SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.p.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - id: p
+        env: { SHARDS: '${{ inputs.shards }}' }
+        run: |
+          grep -qxF "$REPO" allowed-repos.txt || { echo "::error::$REPO is not in allowed-repos.txt"; exit 1; }
+          echo "shards=$(python3 -I -c 'import os,json; print(json.dumps(list(range(max(1,min(20,int(os.environ["SHARDS"])))))))')" >> "$GITHUB_OUTPUT"
+
+  render:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: { shard: '${{ fromJSON(needs.plan.outputs.shards) }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: runner, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { repository: '${{ inputs.repo }}', ref: '${{ inputs.ref }}', token: '${{ secrets.SOURCE_TOKEN }}', path: src, persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - name: Blender module
+        run: |
+          sudo apt-get update -qq >/dev/null && sudo apt-get install -y -qq libgl1 libegl1 libxi6 libxxf86vm1 libxfixes3 libxrender1 libsm6 libice6 libxkbcommon0 >/dev/null
+          pip install -q bpy==5.3.1 numpy scipy pillow
+      - name: Render
+        env: { SHARD: '${{ matrix.shard }}', SHARDS: '${{ inputs.shards }}', FRAMES: '${{ inputs.frames }}', ONLY: '${{ inputs.only }}' }
+        run: |
+          set -o pipefail
+          LOG=$RUNNER_TEMP/render.log; echo "LOG=$LOG" >> "$GITHUB_ENV"
+          python src/tools/anatomy/studio.py clips "$SHARD" "$SHARDS" "$FRAMES" "$RUNNER_TEMP/frames" > "$LOG" 2>&1 && echo "render: ok" || { echo "render: failed"; exit 1; }
+      - name: Hand the frames over
+        env: { SHARD: '${{ matrix.shard }}' }
+        run: |
+          mkdir -p "$RUNNER_TEMP/frames" && cd "$RUNNER_TEMP/frames"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SOURCE_TOKEN" | base64 | tr -d '\n')"
+          git init -q -b f && git add -A && git -c user.name=ios-build-runner -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -q --allow-empty -m "frames $SHARD [skip ci]"
+          for i in 1 2 3 4; do git -c http.extraheader="$auth" push -q --force "https://github.com/$REPO.git" "f:refs/heads/render/frames-$SHARD" >/dev/null 2>&1 && { echo "frames: handed over"; exit 0; }; sleep 10; done
+          echo "::error::could not push the frames"; exit 1
+      - name: Full log to the private repo
+        if: always() && env.LOG != ''
+        run: runner/scripts/publish_log.sh "$LOG" "render-${{ matrix.shard }}" || true
+
+  encode:
+    needs: render
+    runs-on: macos-26
+    timeout-minutes: 90
+    env: { SHARDS: '${{ inputs.shards }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: runner, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { repository: '${{ inputs.repo }}', ref: '${{ inputs.ref }}', token: '${{ secrets.SOURCE_TOKEN }}', path: src, persist-credentials: false }
+      - name: Encode
+        run: |
+          set -o pipefail
+          LOG=$RUNNER_TEMP/encode.log; echo "LOG=$LOG" >> "$GITHUB_ENV"; : > "$LOG"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SOURCE_TOKEN" | base64 | tr -d '\n')"
+          F=$RUNNER_TEMP/frames; mkdir -p "$F"
+          for ((n=0; n<SHARDS; n++)); do d=$(mktemp -d); git -c http.extraheader="$auth" clone -q --depth 1 --branch "render/frames-$n" "https://github.com/$REPO.git" "$d" >>"$LOG" 2>&1 || { echo "encode: frames $n missing"; exit 1; }; rm -rf "$d/.git"; cp -R "$d/." "$F/"; done
+          swiftc -O src/tools/anatomy/encode.swift -o "$RUNNER_TEMP/encode" >>"$LOG" 2>&1 || { echo "encode: does not compile"; exit 1; }
+          "$RUNNER_TEMP/encode" "$F" src/App/Resources/Figures >>"$LOG" 2>&1 && echo "encode: ok" || { echo "encode: failed"; exit 1; }
+          runner/scripts/push_private.sh src "$REF" "Exercise films from the anatomy studio [skip ci]" App/Resources/Figures
+          for ((n=0; n<SHARDS; n++)); do git -c http.extraheader="$auth" push -q "https://github.com/$REPO.git" --delete "render/frames-$n" >/dev/null 2>&1 || true; done
+      - name: Full log to the private repo
+        if: always() && env.LOG != ''
+        run: runner/scripts/publish_log.sh "$LOG" "encode" || true

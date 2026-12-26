@@ -15,6 +15,8 @@ Results: a commit status `runner/<task>` on the private commit, the full log on 
 
 `Release to TestFlight` (`.github/workflows/release.yml`, `workflow_dispatch`): `repo`, `ref`. Runs the app's `scripts/asc/release.sh` on macOS with the same API key: archive, temporary distribution certificate (revoked at the end), upload. Full log on `runner-logs`, result in commit status `runner/release`. It never submits for review.
 
+`Render figures` (`.github/workflows/render.yml`, `workflow_dispatch`): `repo`, `ref`, `frames`, `shards`, `only`. Renders the app's exercise figures with its `tools/anatomy/studio.py` (Blender as a Python module) on Linux runners, encodes them on macOS with `tools/anatomy/encode.swift` (HEVC with alpha) and commits `App/Resources/Figures` to `ref`. Frames travel over short-lived `render/frames-<n>` branches of the private repo, never as artifacts here.
+
 ## Rules (this repo is public)
 - No app source, screenshots, logs or artifacts are stored or uploaded here.
 - One secret: `SOURCE_TOKEN`, a fine-grained token limited to the repos in `allowed-repos.txt` with Contents read/write and Commit statuses read/write. GitHub masks it in logs.
