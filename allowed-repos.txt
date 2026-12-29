@@ -20,3 +20,4 @@ ngxuancam/lumi-stack
 iletai/ConHan
 iletai/Covault
 iletai/Nightsill
+iletai/Kilostone
