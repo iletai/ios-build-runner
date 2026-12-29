@@ -9,7 +9,8 @@ dir=$(mktemp -d)
 git -c http.extraheader="$auth" clone --quiet --depth 1 --branch runner-logs "$remote" "$dir" >/dev/null 2>&1 || git init --quiet -b runner-logs "$dir"
 cd "$dir"
 mkdir -p "runs/$GITHUB_RUN_ID"
-tail -n 4000 "$log" > "runs/$GITHUB_RUN_ID/$task.log"
+# What went wrong first, cut to a line each: long UI tests push it out of the last 4000 lines.
+{ grep -E "error: |recorded an issue|Test Case .*(passed|failed)" "$log" | cut -c1-1500 | head -300 || true; echo "--- end of findings ---"; tail -n 4000 "$log"; } > "runs/$GITHUB_RUN_ID/$task.log"
 (cd runs && printf '%s\n' * | sort -rn | tail -n +31 | xargs rm -rf)
 git checkout --quiet --orphan flat
 git add -A
