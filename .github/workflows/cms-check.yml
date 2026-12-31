@@ -1,0 +1,21 @@
+name: Check microCMS keys
+# Reads the version file of each kids' game with its GET-only key, as the app does. Prints whether the key works, never the key or the answer.
+on: workflow_dispatch
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [addalong, postaloo]
+    steps:
+      - env:
+          SERVICE: ${{ matrix.app }}
+          KEY: ${{ (matrix.app == 'addalong' && secrets.MICROCMS_API_KEY_ADDALONG) || (matrix.app == 'postaloo' && secrets.MICROCMS_API_KEY_POSTALOO) || '' }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::$SERVICE: secret missing"; exit 1; }
+          [[ "$KEY" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "::error::$SERVICE: characters that do not belong in a key"; exit 1; }
+          code=$(printf 'X-MICROCMS-API-KEY: %s\n' "$KEY" | curl -s -o "$RUNNER_TEMP/a.json" -w '%{http_code}' -H @- "https://$SERVICE.microcms.io/api/v1/app-update")
+          echo "$SERVICE: HTTP $code"; [ "$code" = 200 ] || { echo "::error::$SERVICE: microCMS answered $code"; exit 1; }
+          python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print("fields:", sorted(k for k in d if not k.endswith("At") and k!="id")); print({k: d[k] for k in d if "ersion" in k or k in ("latest","minimum","paused")})' "$RUNNER_TEMP/a.json"

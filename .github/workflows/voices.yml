@@ -1,0 +1,99 @@
+name: Record voices
+run-name: voices ${{ inputs.repo }}@${{ inputs.ref }}
+# Runs an app's voice script (scripts/audio/world.py) on Linux runners side by side and commits the voice packs to the private repo.
+# Public by design: nothing is uploaded as an artifact here; takes travel over short-lived branches voices/part-<n> of the private repo.
+on:
+  workflow_dispatch:
+    inputs:
+      repo: { description: Private app repo (owner/name) listed in allowed-repos.txt, required: true, type: string }
+      ref: { description: Branch of the app repo, required: true, type: string }
+      shards: { description: Parallel jobs (1 to 20), type: string, default: '20' }
+      out: { description: Folder of the app repo for the packs, type: string, default: App/Resources/Voice }
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voices-${{ inputs.repo }}
+  cancel-in-progress: false
+
+env:
+  REPO: ${{ inputs.repo }}
+  REF: ${{ inputs.ref }}
+  SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.p.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - id: p
+        env: { SHARDS: '${{ inputs.shards }}' }
+        run: |
+          grep -qxF "$REPO" allowed-repos.txt || { echo "::error::$REPO is not in allowed-repos.txt"; exit 1; }
+          echo "shards=$(python3 -I -c 'import os,json; print(json.dumps(list(range(max(1,min(20,int(os.environ["SHARDS"])))))))')" >> "$GITHUB_OUTPUT"
+
+  record:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: { shard: '${{ fromJSON(needs.plan.outputs.shards) }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: runner, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { repository: '${{ inputs.repo }}', ref: '${{ inputs.ref }}', token: '${{ secrets.SOURCE_TOKEN }}', path: src, persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Models
+        run: |
+          command -v ffmpeg >/dev/null || { sudo apt-get update -qq >/dev/null; sudo apt-get install -y -qq ffmpeg >/dev/null; }
+          pip install -q numpy onnxruntime sherpa-onnx num2words pykakasi
+          mkdir -p models && cd models
+          for m in tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11 asr-models/sherpa-onnx-whisper-small; do curl -sfL --retry 4 "https://github.com/k2-fsa/sherpa-onnx/releases/download/$m.tar.bz2" | tar xj; done; ls
+      - name: Record
+        env: { SHARD: '${{ matrix.shard }}', SHARDS: '${{ inputs.shards }}' }
+        run: |
+          set -o pipefail
+          LOG=$RUNNER_TEMP/voices.log; echo "LOG=$LOG" >> "$GITHUB_ENV"
+          python src/scripts/audio/world.py record "$PWD/models" "$RUNNER_TEMP/takes" "$SHARD" "$SHARDS" > "$LOG" 2>&1 && echo "record: ok" || { echo "record: failed"; exit 1; }
+      - name: Hand the takes over
+        env: { SHARD: '${{ matrix.shard }}' }
+        run: |
+          cd "$RUNNER_TEMP/takes"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SOURCE_TOKEN" | base64 | tr -d '\n')"
+          git init -q -b f && git add -A && git -c user.name=ios-build-runner -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -q --allow-empty -m "takes $SHARD [skip ci]"
+          for i in 1 2 3 4; do git -c http.extraheader="$auth" push -q --force "https://github.com/$REPO.git" "f:refs/heads/voices/part-$SHARD" >/dev/null 2>&1 && { echo "takes: handed over"; exit 0; }; sleep 10; done
+          echo "::error::could not push the takes"; exit 1
+      - name: Full log to the private repo
+        if: always() && env.LOG != ''
+        run: runner/scripts/publish_log.sh "$LOG" "voices-${{ matrix.shard }}" || true
+
+  pack:
+    needs: record
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env: { SHARDS: '${{ inputs.shards }}', OUT: '${{ inputs.out }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: runner, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { repository: '${{ inputs.repo }}', ref: '${{ inputs.ref }}', token: '${{ secrets.SOURCE_TOKEN }}', path: src, persist-credentials: false }
+      - name: Pack
+        run: |
+          set -o pipefail
+          LOG=$RUNNER_TEMP/pack.log; echo "LOG=$LOG" >> "$GITHUB_ENV"; : > "$LOG"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SOURCE_TOKEN" | base64 | tr -d '\n')"
+          for ((n=0; n<SHARDS; n++)); do git -c http.extraheader="$auth" clone -q --depth 1 --branch "voices/part-$n" "https://github.com/$REPO.git" "$RUNNER_TEMP/takes/$n" >>"$LOG" 2>&1 || { echo "pack: part $n missing"; exit 1; }; rm -rf "$RUNNER_TEMP/takes/$n/.git"; done
+          python3 src/scripts/audio/world.py merge "$RUNNER_TEMP/takes" "$RUNNER_TEMP/voices" >>"$LOG" 2>&1 && echo "pack: ok" || { echo "pack: failed"; exit 1; }
+          mkdir -p "src/$OUT" src/scripts/audio; mv "$RUNNER_TEMP/voices/misheard.json" src/scripts/audio/misheard.json; cp "$RUNNER_TEMP"/voices/* "src/$OUT/"
+          runner/scripts/push_private.sh src "$REF" "Voices from the recording machines [skip ci]" "$OUT" scripts/audio/misheard.json
+          for ((n=0; n<SHARDS; n++)); do git -c http.extraheader="$auth" push -q "https://github.com/$REPO.git" --delete "voices/part-$n" >/dev/null 2>&1 || true; done
+      - name: Full log to the private repo
+        if: always() && env.LOG != ''
+        run: runner/scripts/publish_log.sh "$LOG" "voices-pack" || true
