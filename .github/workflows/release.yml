@@ -62,6 +62,17 @@ jobs:
           xcodebuild -version
           python3 -m pip install --quiet --disable-pip-version-check --break-system-packages pyjwt cryptography >/dev/null
 
+      # The version check of the kids' games reads one small file from the app's own microCMS project. Its GET-only key
+      # is a secret of this repo, one per app; without it the build goes on and the app simply never asks.
+      - name: microCMS key
+        env:
+          KEY: ${{ (inputs.repo == 'iletai/Addalong' && secrets.MICROCMS_API_KEY_ADDALONG) || (inputs.repo == 'iletai/Postaloo' && secrets.MICROCMS_API_KEY_POSTALOO) || '' }}
+        run: |
+          [ -n "$KEY" ] || { echo "no key for this app: no version check"; exit 0; }
+          [[ "$KEY" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "::error::the microCMS key has characters that do not belong in one"; exit 1; }
+          (umask 077; printf 'MICROCMS_API_KEY = %s\n' "$KEY" > src/Config/Secrets.xcconfig)
+          echo "key written"
+
       - name: Archive, sign and upload
         id: run
         working-directory: src
