@@ -17,6 +17,10 @@ Results: a commit status `runner/<task>` on the private commit, the full log on 
 
 `Render figures` (`.github/workflows/render.yml`, `workflow_dispatch`): `repo`, `ref`, `frames`, `shards`, `only`. Renders the app's exercise figures with its `tools/anatomy/studio.py` (Blender as a Python module) on Linux runners, encodes them on macOS with `tools/anatomy/encode.swift` (HEVC with alpha) and commits `App/Resources/Figures` to `ref`. Frames travel over short-lived `render/frames-<n>` branches of the private repo, never as artifacts here.
 
+`Record voices` (`.github/workflows/voices.yml`, `workflow_dispatch`): `repo`, `ref`, `shards`, `out`. Runs the app's `scripts/audio/world.py record` on Linux runners side by side, then packs the takes and commits them to `ref`. Takes travel over short-lived `voices/part-<n>` branches of the private repo, never as artifacts here.
+
+`Check microCMS keys` (`.github/workflows/cms-check.yml`, `workflow_dispatch`): reads each app's version file with its GET-only key and prints only whether it could.
+
 ## Rules (this repo is public)
 - No app source, screenshots, logs or artifacts are stored or uploaded here.
 - One secret: `SOURCE_TOKEN`, a fine-grained token limited to the repos in `allowed-repos.txt` with Contents read/write and Commit statuses read/write. GitHub masks it in logs.
