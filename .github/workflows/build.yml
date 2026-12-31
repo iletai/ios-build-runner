@@ -134,6 +134,22 @@ jobs:
               ;;
           esac
 
+      - name: Crash reports into the private log
+        if: always() && (env.TASK == 'test' || env.TASK == 'gallery')
+        run: |
+          n=0
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | grep "/${REPO#*/}" | head -3); do
+            n=$((n+1)); { echo "=== crash report $n"; python3 -I - "$f" <<'PY'
+          import json, sys
+          d = json.loads(open(sys.argv[1]).read().split("\n", 1)[1]); im = d.get("usedImages", [])
+          print(d.get("exception"), d.get("termination"), d.get("asi"))
+          t = d["threads"][d.get("faultingThread", 0)]; print("thread", d.get("faultingThread"), t.get("queue"), t.get("name"))
+          for x in t["frames"][:45]: print(im[x["imageIndex"]].get("name"), x.get("symbol"), x.get("sourceFile", ""), x.get("sourceLine", ""))
+          PY
+            } >> "$LOG" 2>&1 || true
+          done
+          echo "crash reports: $n"
+
       - name: Full log to the private repo
         if: always() && env.SOURCE_TOKEN != ''
         run: runner/scripts/publish_log.sh "$LOG" "$TASK-$LOCALE" || echo "::warning::could not publish the log"
