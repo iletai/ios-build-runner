@@ -8,11 +8,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [addalong, postaloo, notchwell]
+        app: [addalong, postaloo, notchwell, sotap]
     steps:
       - env:
           SERVICE: ${{ matrix.app }}
-          KEY: ${{ (matrix.app == 'addalong' && secrets.MICROCMS_API_KEY_ADDALONG) || (matrix.app == 'postaloo' && secrets.MICROCMS_API_KEY_POSTALOO) || (matrix.app == 'notchwell' && secrets.MICROCMS_API_KEY_NOTCHWELL) || '' }}
+          KEY: ${{ (matrix.app == 'addalong' && secrets.MICROCMS_API_KEY_ADDALONG) || (matrix.app == 'postaloo' && secrets.MICROCMS_API_KEY_POSTALOO) || (matrix.app == 'notchwell' && secrets.MICROCMS_API_KEY_NOTCHWELL) || (matrix.app == 'sotap' && secrets.MICROCMS_API_KEY_SOTAP) || '' }}
         run: |
           [ -n "$KEY" ] || { echo "::error::$SERVICE: secret missing"; exit 1; }
           [[ "$KEY" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "::error::$SERVICE: characters that do not belong in a key"; exit 1; }
