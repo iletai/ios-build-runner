@@ -84,6 +84,16 @@ jobs:
           xcodebuild -version | head -1
           brew install xcodegen swiftlint >/dev/null 2>&1 || true
 
+      # Tests of an app that reads its own microCMS project ask the real one, with its GET-only key. Without the key they skip that.
+      - name: microCMS key
+        if: inputs.task == 'test' && inputs.repo == 'iletai/Notchwell'
+        env:
+          KEY: ${{ secrets.MICROCMS_API_KEY_NOTCHWELL }}
+        run: |
+          [[ "$KEY" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "no key for this app: the live check is skipped"; exit 0; }
+          (umask 077; printf 'MICROCMS_API_KEY = %s\n' "$KEY" > src/Config/Secrets.xcconfig)
+          echo "key written"
+
       - name: Run task
         id: run
         working-directory: src

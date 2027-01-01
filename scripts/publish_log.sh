@@ -3,6 +3,19 @@
 #   publish_log.sh <log-file> <task>
 set -euo pipefail
 log=$1 task=$2
+# A key written for the build never goes along, should a build step have printed it.
+keys="${GITHUB_WORKSPACE:-.}/src/Config/Secrets.xcconfig"
+if [ -f "$keys" ]; then
+  python3 -I - "$keys" "$log" <<'PY'
+import sys
+text = open(sys.argv[2], encoding="utf-8", errors="replace").read()
+for line in open(sys.argv[1], encoding="utf-8"):
+    value = line.partition("=")[2].strip()
+    if len(value) > 7:
+        text = text.replace(value, "***")
+open(sys.argv[2], "w", encoding="utf-8").write(text)
+PY
+fi
 auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SOURCE_TOKEN" | base64 | tr -d '\n')"
 remote="https://github.com/$REPO.git"
 dir=$(mktemp -d)

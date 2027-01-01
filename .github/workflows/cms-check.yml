@@ -19,3 +19,22 @@ jobs:
           code=$(printf 'X-MICROCMS-API-KEY: %s\n' "$KEY" | curl -s -o "$RUNNER_TEMP/a.json" -w '%{http_code}' -H @- "https://$SERVICE.microcms.io/api/v1/app-update")
           echo "$SERVICE: HTTP $code"; [ "$code" = 200 ] || { echo "::error::$SERVICE: microCMS answered $code"; exit 1; }
           python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print("fields:", sorted(k for k in d if not k.endswith("At") and k!="id")); print({k: d[k] for k in d if "ersion" in k or k in ("latest","minimum","paused")})' "$RUNNER_TEMP/a.json"
+      # A key inside an app must only read. Every call below is one microCMS turns down even for a key that may write
+      # (required fields missing, or no such entry), so nothing is made, changed or deleted either way.
+      - if: matrix.app == 'notchwell'
+        env:
+          SERVICE: ${{ matrix.app }}
+          KEY: ${{ secrets.MICROCMS_API_KEY_NOTCHWELL }}
+        run: |
+          for list in tables tips; do
+            code=$(printf 'X-MICROCMS-API-KEY: %s\n' "$KEY" | curl -s -o "$RUNNER_TEMP/l.json" -w '%{http_code}' -H @- "https://$SERVICE.microcms.io/api/v1/$list")
+            echo "read $list: HTTP $code, entries $(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("totalCount"))' "$RUNNER_TEMP/l.json")"
+            [ "$code" = 200 ] || { echo "::error::cannot read $list"; exit 1; }
+          done
+          for call in "POST tips" "PUT tips/no-such-entry" "PATCH tips/no-such-entry" "DELETE tips/no-such-entry"; do
+            set -- $call
+            code=$(printf 'X-MICROCMS-API-KEY: %s\n' "$KEY" | curl -s -o "$RUNNER_TEMP/w.json" -w '%{http_code}' -X "$1" -H @- -H 'Content-Type: application/json' -d '{}' "https://$SERVICE.microcms.io/api/v1/$2")
+            echo "$call: HTTP $code $(head -c 160 "$RUNNER_TEMP/w.json")"
+            case "$code" in 401|403|405) ;; *) echo "::error::$1 is not refused outright"; bad=1 ;; esac
+          done
+          [ -z "${bad:-}" ]
