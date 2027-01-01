@@ -35,6 +35,7 @@ jobs:
             set -- $call
             code=$(printf 'X-MICROCMS-API-KEY: %s\n' "$KEY" | curl -s -o "$RUNNER_TEMP/w.json" -w '%{http_code}' -X "$1" -H @- -H 'Content-Type: application/json' -d '{}' "https://$SERVICE.microcms.io/api/v1/$2")
             echo "$call: HTTP $code $(head -c 160 "$RUNNER_TEMP/w.json")"
-            case "$code" in 401|403|405) ;; *) echo "::error::$1 is not refused outright"; bad=1 ;; esac
+            # microCMS says 400 "<method> is forbidden." to a key without that right.
+            grep -q "$1 is forbidden" "$RUNNER_TEMP/w.json" || { echo "::error::$1 is not refused outright"; bad=1; }
           done
           [ -z "${bad:-}" ]
