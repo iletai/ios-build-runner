@@ -1,5 +1,5 @@
 name: Check microCMS keys
-# Reads the version file of each kids' game with its GET-only key, as the app does. Prints whether the key works, never the key or the answer.
+# Reads the version file of each app that has one with its GET-only key, as the app does. Prints whether the key works, never the key or the answer.
 on: workflow_dispatch
 permissions: {}
 jobs:
@@ -8,11 +8,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [addalong, postaloo]
+        app: [addalong, postaloo, notchwell]
     steps:
       - env:
           SERVICE: ${{ matrix.app }}
-          KEY: ${{ (matrix.app == 'addalong' && secrets.MICROCMS_API_KEY_ADDALONG) || (matrix.app == 'postaloo' && secrets.MICROCMS_API_KEY_POSTALOO) || '' }}
+          KEY: ${{ (matrix.app == 'addalong' && secrets.MICROCMS_API_KEY_ADDALONG) || (matrix.app == 'postaloo' && secrets.MICROCMS_API_KEY_POSTALOO) || (matrix.app == 'notchwell' && secrets.MICROCMS_API_KEY_NOTCHWELL) || '' }}
         run: |
           [ -n "$KEY" ] || { echo "::error::$SERVICE: secret missing"; exit 1; }
           [[ "$KEY" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "::error::$SERVICE: characters that do not belong in a key"; exit 1; }
