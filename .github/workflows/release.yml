@@ -66,7 +66,7 @@ jobs:
       # is a secret of this repo, one per app; without it the build goes on and the app simply never asks.
       - name: microCMS key
         env:
-          KEY: ${{ (inputs.repo == 'iletai/Addalong' && secrets.MICROCMS_API_KEY_ADDALONG) || (inputs.repo == 'iletai/Postaloo' && secrets.MICROCMS_API_KEY_POSTALOO) || (inputs.repo == 'iletai/Notchwell' && secrets.MICROCMS_API_KEY_NOTCHWELL) || (inputs.repo == 'iletai/roll36' && secrets.MICROCMS_API_KEY_ROLL36) || (inputs.repo == 'iletai/SoTap' && secrets.MICROCMS_API_KEY_SOTAP) || '' }}
+          KEY: ${{ (inputs.repo == 'iletai/Addalong' && secrets.MICROCMS_API_KEY_ADDALONG) || (inputs.repo == 'iletai/Postaloo' && secrets.MICROCMS_API_KEY_POSTALOO) || (inputs.repo == 'iletai/Notchwell' && secrets.MICROCMS_API_KEY_NOTCHWELL) || ((inputs.repo == 'iletai/roll36' || (inputs.repo == 'iletai/Farhue' && inputs.ref == 'ops/roll36')) && secrets.MICROCMS_API_KEY_ROLL36) || (inputs.repo == 'iletai/SoTap' && secrets.MICROCMS_API_KEY_SOTAP) || '' }}
         run: |
           [ -n "$KEY" ] || { echo "no key for this app: no version check"; exit 0; }
           [[ "$KEY" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "::error::the microCMS key has characters that do not belong in one"; exit 1; }
