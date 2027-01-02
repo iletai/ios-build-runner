@@ -39,3 +39,16 @@ jobs:
             grep -q "$1 is forbidden" "$RUNNER_TEMP/w.json" || { echo "::error::$1 is not refused outright"; bad=1; }
           done
           [ -z "${bad:-}" ]
+      # The same for the version file of the live apps: an app's key may read it and nothing else.
+      - if: matrix.app == 'roll36' || matrix.app == 'sotap'
+        env:
+          SERVICE: ${{ matrix.app }}
+          KEY: ${{ (matrix.app == 'roll36' && secrets.MICROCMS_API_KEY_ROLL36) || (matrix.app == 'sotap' && secrets.MICROCMS_API_KEY_SOTAP) || '' }}
+        run: |
+          for call in "POST app-update" "PUT app-update/no-such-entry" "PATCH app-update/no-such-entry" "DELETE app-update/no-such-entry"; do
+            set -- $call
+            code=$(printf 'X-MICROCMS-API-KEY: %s\n' "$KEY" | curl -s -o "$RUNNER_TEMP/w.json" -w '%{http_code}' -X "$1" -H @- -H 'Content-Type: application/json' -d '{}' "https://$SERVICE.microcms.io/api/v1/$2")
+            echo "$call: HTTP $code $(head -c 160 "$RUNNER_TEMP/w.json")"
+            grep -q "$1 is forbidden" "$RUNNER_TEMP/w.json" || { echo "::error::$1 is not refused outright"; bad=1; }
+          done
+          [ -z "${bad:-}" ]
