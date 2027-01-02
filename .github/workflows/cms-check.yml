@@ -52,3 +52,18 @@ jobs:
             grep -q "$1 is forbidden" "$RUNNER_TEMP/w.json" || { echo "::error::$1 is not refused outright"; bad=1; }
           done
           [ -z "${bad:-}" ]
+      # Sổ Tập keeps two single files. A field that does not exist is turned down even for a key that may write.
+      - if: matrix.app == 'sotap'
+        env:
+          SERVICE: ${{ matrix.app }}
+          KEY: ${{ secrets.MICROCMS_API_KEY_SOTAP }}
+        run: |
+          code=$(printf 'X-MICROCMS-API-KEY: %s\n' "$KEY" | curl -s -o /dev/null -w '%{http_code}' -H @- "https://$SERVICE.microcms.io/api/v1/paywall")
+          echo "read paywall: HTTP $code"; [ "$code" = 200 ] || { echo "::error::cannot read paywall"; exit 1; }
+          for call in "PATCH app-update" "PATCH paywall" "POST app-update" "PUT app-update"; do
+            set -- $call
+            code=$(printf 'X-MICROCMS-API-KEY: %s\n' "$KEY" | curl -s -o "$RUNNER_TEMP/w.json" -w '%{http_code}' -X "$1" -H @- -H 'Content-Type: application/json' -d '{"no_such_field":1}' "https://$SERVICE.microcms.io/api/v1/$2")
+            echo "$call: HTTP $code $(head -c 160 "$RUNNER_TEMP/w.json")"
+            grep -q "$1 is forbidden" "$RUNNER_TEMP/w.json" || { echo "::error::$1 is not refused outright"; bad=1; }
+          done
+          [ -z "${bad:-}" ]
