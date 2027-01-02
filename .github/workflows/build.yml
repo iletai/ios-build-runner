@@ -86,9 +86,9 @@ jobs:
 
       # Tests of an app that reads its own microCMS project ask the real one, with its GET-only key. Without the key they skip that.
       - name: microCMS key
-        if: inputs.task == 'test' && inputs.repo == 'iletai/Notchwell'
+        if: (inputs.task == 'test' && inputs.repo == 'iletai/Notchwell') || (inputs.task == 'screenshots' && inputs.repo == 'iletai/Farhue' && inputs.ref == 'ops/roll36')
         env:
-          KEY: ${{ secrets.MICROCMS_API_KEY_NOTCHWELL }}
+          KEY: ${{ (inputs.repo == 'iletai/Notchwell' && secrets.MICROCMS_API_KEY_NOTCHWELL) || (inputs.repo == 'iletai/Farhue' && secrets.MICROCMS_API_KEY_ROLL36) || '' }}
         run: |
           [[ "$KEY" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "no key for this app: the live check is skipped"; exit 0; }
           (umask 077; printf 'MICROCMS_API_KEY = %s\n' "$KEY" > src/Config/Secrets.xcconfig)
